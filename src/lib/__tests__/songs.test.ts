@@ -16,6 +16,8 @@ vi.mock("../mongodb", () => ({
         ]),
         findOne: vi.fn().mockResolvedValue({ _id: "000000000000000000000001", title: "Test Song", lyrics: "Test Lyrics" }),
         aggregate: vi.fn().mockReturnThis(),
+        createIndex: vi.fn().mockResolvedValue("title_text_lyrics_text"),
+        dropIndex: vi.fn().mockResolvedValue({}),
         insertOne: vi.fn().mockResolvedValue({ insertedId: "000000000000000000000003" }),
         updateOne: vi.fn().mockResolvedValue({ matchedCount: 1, modifiedCount: 1 }),
       }),

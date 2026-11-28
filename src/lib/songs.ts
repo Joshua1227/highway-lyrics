@@ -13,9 +13,38 @@ async function init() {
     client = await clientPromise;
     db = client.db("Highway");
     songs = db.collection("lyrics");
+    await ensureTitleTextIndex();
   } catch (e) {
     console.error(e);
     throw new Error("Failed to connect to the database");
+  }
+}
+
+const TITLE_TEXT_INDEX_NAME = "title_text_lyrics_text";
+
+// Weights live on the index, not the query ($text takes no weights
+// parameter), so the app ensures them here on every cold start instead of
+// requiring a manual migration script on production. createIndex with
+// identical options is a server-side no-op; only a real spec change
+// (code 85) triggers a drop + recreate. Any other failure (e.g. a
+// least-privilege DB role without index rights) only warns: the
+// title-regex tiers in searchSongs() don't depend on these weights.
+export async function ensureTitleTextIndex() {
+  const spec: { [key: string]: "text" } = { title: "text", lyrics: "text" };
+  const options = {
+    name: TITLE_TEXT_INDEX_NAME,
+    weights: { title: 10, lyrics: 1 },
+  };
+  try {
+    await songs.createIndex(spec, options);
+  } catch (error) {
+    const { code, codeName } = error as { code?: unknown; codeName?: unknown };
+    if (code === 85 || codeName === "IndexOptionsConflict") {
+      await songs.dropIndex(TITLE_TEXT_INDEX_NAME);
+      await songs.createIndex(spec, options);
+    } else {
+      console.warn("Using existing search index as-is:", error);
+    }
   }
 }
 

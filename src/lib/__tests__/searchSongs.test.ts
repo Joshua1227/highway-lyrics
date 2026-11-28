@@ -1,11 +1,14 @@
 import { vi } from "vitest";
-import { searchSongs } from "../songs";
+import { ensureTitleTextIndex, searchSongs } from "../songs";
 
 const state = vi.hoisted(() => ({
   exactMatches: [] as Record<string, unknown>[],
   titleMatches: [] as Record<string, unknown>[],
   textMatches: [] as Record<string, unknown>[],
   textThrows: false,
+  createBehavior: "ok" as "ok" | "conflict" | "denied",
+  createCalls: 0,
+  dropCalls: 0,
 }));
 
 // Mock the mongodb client promise with programmable per-tier results.
@@ -30,6 +33,26 @@ vi.mock("../mongodb", () => ({
             return state.textMatches;
           },
         })),
+        createIndex: vi.fn().mockImplementation(async () => {
+          state.createCalls += 1;
+          if (state.createBehavior === "conflict" && state.createCalls === 1) {
+            const err = new Error("IndexOptionsConflict") as Error & {
+              code: number;
+              codeName: string;
+            };
+            err.code = 85;
+            err.codeName = "IndexOptionsConflict";
+            throw err;
+          }
+          if (state.createBehavior === "denied") {
+            throw new Error("not authorized on Highway");
+          }
+          return "title_text_lyrics_text";
+        }),
+        dropIndex: vi.fn().mockImplementation(async () => {
+          state.dropCalls += 1;
+          return {};
+        }),
       }),
     }),
   }),
@@ -47,6 +70,9 @@ beforeEach(() => {
   state.titleMatches = [];
   state.textMatches = [];
   state.textThrows = false;
+  state.createBehavior = "ok";
+  state.createCalls = 0;
+  state.dropCalls = 0;
 });
 
 describe("searchSongs hybrid ranking", () => {
@@ -92,5 +118,26 @@ describe("searchSongs hybrid ranking", () => {
     state.textThrows = true;
     const result = await searchSongs("grace");
     expect(result.error).toBe("Failed to search songs");
+  });
+});
+
+describe("ensureTitleTextIndex", () => {
+  test("creating an identical index is a no-op", async () => {
+    await ensureTitleTextIndex();
+    expect(state.createCalls).toBe(1);
+    expect(state.dropCalls).toBe(0);
+  });
+
+  test("a spec conflict drops and recreates the index", async () => {
+    state.createBehavior = "conflict";
+    await ensureTitleTextIndex();
+    expect(state.createCalls).toBe(2);
+    expect(state.dropCalls).toBe(1);
+  });
+
+  test("missing index rights warn instead of throwing", async () => {
+    state.createBehavior = "denied";
+    await expect(ensureTitleTextIndex()).resolves.toBeUndefined();
+    expect(state.dropCalls).toBe(0);
   });
 });

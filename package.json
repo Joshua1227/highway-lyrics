@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
+    "ensure-search-index": "node scripts/ensure-search-index.mjs",
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",
